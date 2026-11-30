@@ -9,6 +9,7 @@ public enum BookingActionEnum {
     START_JOB,                 // Nhân sự bắt đầu làm (check-in GPS)
     SUBMIT_COMPLETION,         // Nhân sự báo hoàn thành
     CUSTOMER_ACCEPT,           // Khách hàng nghiệm thu & xác nhận hoàn thành
-    PROVIDER_CONFIRM_CASH_PAYMENT, // Đối tác xác nhận đã thu tiền mặt
+    CUSTOMER_CONFIRM_CASH_PAYMENT, // Khách hàng xác nhận đã thanh toán tiền mặt
+    PROVIDER_CONFIRM_CASH_PAYMENT, // Nhân viên/đối tác xác nhận đã thu tiền mặt
     CANCEL                     // Hủy đơn theo chính sách
 }

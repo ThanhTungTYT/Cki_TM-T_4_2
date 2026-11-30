@@ -130,54 +130,37 @@ public class BookingStateEngine {
             }
         }
 
-        if (action == BookingActionEnum.PROVIDER_CONFIRM_CASH_PAYMENT) {
+        Payment cashPayment = paymentRepository.findByBooking_Id(bookingId).stream()
+                .filter(payment -> "CASH".equalsIgnoreCase(payment.getPaymentProvider()))
+                .findFirst()
+                .orElse(null);
+
+        if (action == BookingActionEnum.CUSTOMER_ACCEPT && cashPayment != null
+                && !"PENDING".equalsIgnoreCase(cashPayment.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Đơn tiền mặt này đã được khách hàng nghiệm thu trước đó.");
+        }
+
+        if (action == BookingActionEnum.CUSTOMER_CONFIRM_CASH_PAYMENT) {
             if (currentStatus != BookingStatusEnum.PENDING_COMPLETION
-                    && currentStatus != BookingStatusEnum.COMPLETED) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Chỉ có thể xác nhận tiền mặt sau khi dịch vụ đã hoàn tất."
-                );
-            }
-
-            Payment cashPayment = paymentRepository.findByBooking_Id(bookingId)
-                    .stream()
-                    .filter(payment -> "CASH".equalsIgnoreCase(payment.getPaymentProvider()))
-                    .findFirst()
-                    .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.CONFLICT,
-                            "Đơn này không sử dụng phương thức thanh toán tiền mặt."
-                    ));
-
-            if (!"PENDING".equalsIgnoreCase(cashPayment.getStatus())) {
+                    || cashPayment == null
+                    || !"CUSTOMER_ACCEPTED".equalsIgnoreCase(cashPayment.getStatus())) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
-                        "Khoản tiền mặt không còn ở trạng thái chờ xác nhận."
+                        "Khách hàng cần nghiệm thu đơn hàng trước khi xác nhận đã thanh toán tiền mặt."
                 );
             }
+        }
 
-            LocalDateTime paidAt = LocalDateTime.now();
-
-            cashPayment.setStatus("SUCCESS");
-            cashPayment.setPaidAt(paidAt);
-            cashPayment.setTransactionCode("CASH-" + booking.getBookingCode());
-
-            paymentRepository.save(cashPayment);
-
-            booking.setUpdatedAt(paidAt);
-
-            Booking savedBooking = bookingRepository.save(booking);
-
-            bookingStatusHistoryRepository.save(BookingStatusHistory.builder()
-                    .booking(savedBooking)
-                    .oldStatus(currentStatus.name())
-                    .newStatus(currentStatus.name())
-                    .changedBy(currentUser)
-                    .note("Đối tác xác nhận đã thu đủ tiền mặt từ khách hàng.")
-                    .createdAt(paidAt)
-                    .build());
-
-            rewardLifecycleService.processBooking(savedBooking.getId());
-            return mapToBookingResponse(savedBooking);
+        if (action == BookingActionEnum.PROVIDER_CONFIRM_CASH_PAYMENT) {
+            if (currentStatus != BookingStatusEnum.PENDING_COMPLETION
+                    || cashPayment == null
+                    || !"CUSTOMER_CONFIRMED".equalsIgnoreCase(cashPayment.getStatus())) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Chỉ được xác nhận đã thu tiền sau khi khách hàng nghiệm thu và xác nhận thanh toán."
+                );
+            }
         }
 
         if (currentStatus == BookingStatusEnum.PENDING_PAYMENT
@@ -228,6 +211,10 @@ public class BookingStateEngine {
                 action
         );
 
+        if (action == BookingActionEnum.CUSTOMER_ACCEPT && cashPayment != null) {
+            targetStatus = currentStatus;
+        }
+
         LocalDateTime now = LocalDateTime.now();
 
 
@@ -245,6 +232,22 @@ public class BookingStateEngine {
         }
 
         String oldStatus = booking.getStatus();
+
+        if (cashPayment != null) {
+            if (action == BookingActionEnum.CUSTOMER_ACCEPT) {
+                cashPayment.setStatus("CUSTOMER_ACCEPTED");
+                paymentRepository.save(cashPayment);
+            } else if (action == BookingActionEnum.CUSTOMER_CONFIRM_CASH_PAYMENT) {
+                cashPayment.setStatus("CUSTOMER_CONFIRMED");
+                paymentRepository.save(cashPayment);
+                notifyCleanerCashPaymentConfirmed(booking, now);
+            } else if (action == BookingActionEnum.PROVIDER_CONFIRM_CASH_PAYMENT) {
+                cashPayment.setStatus("SUCCESS");
+                cashPayment.setPaidAt(now);
+                cashPayment.setTransactionCode("CASH-" + booking.getBookingCode());
+                paymentRepository.save(cashPayment);
+            }
+        }
 
         booking.setStatus(targetStatus.name());
         if (targetStatus == BookingStatusEnum.PENDING_PROVIDER) {
@@ -372,7 +375,9 @@ public class BookingStateEngine {
                 currentUser != null ? currentUser.getEmail() : "SYSTEM"
         );
 
-        customerNotificationService.notifyBookingStatus(savedBooking);
+        if (!oldStatus.equals(targetStatus.name())) {
+            customerNotificationService.notifyBookingStatus(savedBooking);
+        }
         rewardLifecycleService.processBooking(savedBooking.getId());
         return mapToBookingResponse(savedBooking);
     }
@@ -643,6 +648,8 @@ public class BookingStateEngine {
 
             case PENDING_COMPLETION -> switch (action) {
                 case CUSTOMER_ACCEPT -> BookingStatusEnum.COMPLETED;
+                case CUSTOMER_CONFIRM_CASH_PAYMENT -> BookingStatusEnum.PENDING_COMPLETION;
+                case PROVIDER_CONFIRM_CASH_PAYMENT -> BookingStatusEnum.COMPLETED;
                 default -> invalidTransition(currentStatus, action);
             };
 
@@ -712,6 +719,15 @@ public class BookingStateEngine {
                 }
             }
 
+            case CUSTOMER_CONFIRM_CASH_PAYMENT -> {
+                if (!isCustomer) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Chỉ khách hàng của đơn mới có quyền xác nhận đã thanh toán tiền mặt."
+                    );
+                }
+            }
+
             case PROVIDER_ACCEPT, PROVIDER_REJECT -> {
                 if (!isPartner && !isAdmin) {
                     throw new ResponseStatusException(
@@ -727,10 +743,10 @@ public class BookingStateEngine {
             );
 
             case PROVIDER_CONFIRM_CASH_PAYMENT -> {
-                if (!isPartner) {
+                if (!isPartner && !isAssignedCleaner) {
                     throw new ResponseStatusException(
                             HttpStatus.FORBIDDEN,
-                            "Chỉ nhà cung cấp của đơn hàng mới có quyền xác nhận đã thu tiền mặt."
+                            "Chỉ nhân viên được phân công hoặc nhà cung cấp của đơn mới có quyền xác nhận đã thu tiền mặt."
                     );
                 }
             }
@@ -882,13 +898,13 @@ public class BookingStateEngine {
         boolean isCleaner = user != null
                 && isAssignedCleaner(booking, user, role);
 
-        boolean hasUnpaidCashPayment = isPartner
-                && paymentRepository.findByBooking_Id(booking.getId())
-                .stream()
-                .anyMatch(payment ->
-                        "CASH".equalsIgnoreCase(payment.getPaymentProvider())
-                                && "PENDING".equalsIgnoreCase(payment.getStatus())
-                );
+        String cashPaymentStatus = paymentRepository.findByBooking_Id(booking.getId()).stream()
+                .filter(payment -> "CASH".equalsIgnoreCase(payment.getPaymentProvider()))
+                .map(Payment::getStatus)
+                .filter(value -> value != null)
+                .findFirst()
+                .orElse("");
+        boolean cashBooking = !cashPaymentStatus.isBlank();
 
         switch (status) {
             case PENDING_PAYMENT -> {
@@ -943,11 +959,16 @@ public class BookingStateEngine {
                 }
             }
             case PENDING_COMPLETION -> {
-                if (isCustomer) {
+                if (isCustomer && (!cashBooking || "PENDING".equalsIgnoreCase(cashPaymentStatus))) {
                     allowed.add(BookingActionEnum.CUSTOMER_ACCEPT.name());
                 }
 
-                if (isPartner && hasUnpaidCashPayment) {
+                if (isCustomer && "CUSTOMER_ACCEPTED".equalsIgnoreCase(cashPaymentStatus)) {
+                    allowed.add(BookingActionEnum.CUSTOMER_CONFIRM_CASH_PAYMENT.name());
+                }
+
+                if ((isPartner || isCleaner)
+                        && "CUSTOMER_CONFIRMED".equalsIgnoreCase(cashPaymentStatus)) {
                     allowed.add(BookingActionEnum.PROVIDER_CONFIRM_CASH_PAYMENT.name());
                 }
             }
@@ -956,11 +977,24 @@ public class BookingStateEngine {
             }
         }
 
-        if (status == BookingStatusEnum.COMPLETED && isPartner && hasUnpaidCashPayment) {
-            allowed.add(BookingActionEnum.PROVIDER_CONFIRM_CASH_PAYMENT.name());
-        }
-
         return allowed;
+    }
+
+    private void notifyCleanerCashPaymentConfirmed(Booking booking, LocalDateTime createdAt) {
+        bookingAssignmentRepository.findByBooking_IdOrderByIdAsc(booking.getId()).stream()
+                .filter(assignment -> assignment.getEmployee() != null
+                        && assignment.getEmployee().getUser() != null
+                        && !"CANCELLED".equalsIgnoreCase(assignment.getStatus())
+                        && !"DECLINED".equalsIgnoreCase(assignment.getStatus()))
+                .forEach(assignment -> adminNotificationRepository.save(AdminNotification.builder()
+                        .recipient(assignment.getEmployee().getUser())
+                        .type("CASH_PAYMENT_CUSTOMER_CONFIRMED")
+                        .title("Khách đã xác nhận thanh toán đơn #" + booking.getBookingCode())
+                        .message("Khách hàng đã nghiệm thu và xác nhận thanh toán tiền mặt. Vui lòng xác nhận đã nhận tiền để hoàn tất đơn.")
+                        .referenceType("BOOKING_ASSIGNMENT")
+                        .referenceId(assignment.getId())
+                        .createdAt(createdAt)
+                        .build()));
     }
 
     public BookingResponse mapToBookingResponse(Booking booking) {
@@ -1055,7 +1089,9 @@ public class BookingStateEngine {
         String paymentMethod = cashPayment ? "CASH" : "VNPAY";
         String paymentStatus = alreadyPaid ? "PAID"
                 : payments.stream().anyMatch(payment -> "REVIEW".equalsIgnoreCase(payment.getStatus())) ? "REVIEW"
-                : payments.stream().anyMatch(payment -> "PENDING".equalsIgnoreCase(payment.getStatus())) ? "PENDING"
+                : payments.stream().anyMatch(payment -> List.of(
+                        "PENDING", "CUSTOMER_ACCEPTED", "CUSTOMER_CONFIRMED"
+                ).contains(payment.getStatus() == null ? "" : payment.getStatus().toUpperCase(Locale.ROOT))) ? "PENDING"
                 : payments.stream().anyMatch(payment -> "FAILED".equalsIgnoreCase(payment.getStatus())) ? "FAILED"
                 : "UNPAID";
 

@@ -742,6 +742,112 @@
     color: #b45309;
     font-size: 13px;
 }
+
+.cj-cash-confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(15, 23, 42, .52);
+    backdrop-filter: blur(3px);
+}
+
+.cj-cash-confirm-dialog {
+    width: min(100%, 460px);
+    padding: 26px;
+    border: 1px solid #dbe5f2;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 22px 60px rgba(15, 23, 42, .24);
+    color: #243247;
+}
+
+.cj-cash-confirm-icon {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    margin-bottom: 15px;
+    place-items: center;
+    border-radius: 14px;
+    color: #1d4ed8;
+    background: #eff6ff;
+    font-size: 23px;
+    font-weight: 800;
+}
+
+.cj-cash-confirm-dialog h3 {
+    margin: 0 0 10px;
+    color: #1e385c;
+    font-size: 19px;
+    line-height: 1.35;
+}
+
+.cj-cash-confirm-dialog > p {
+    margin: 0;
+    color: #475569;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.cj-cash-confirm-dialog > p strong {
+    color: #1e3a8a;
+}
+
+.cj-cash-confirm-warning {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid #fed7aa;
+    border-radius: 10px;
+    color: #9a3412;
+    background: #fff7ed;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.cj-cash-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.cj-cash-confirm-actions button {
+    min-height: 40px;
+    padding: 9px 15px;
+    border: 1px solid #dbe5f2;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cj-cash-confirm-actions button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.cj-cash-confirm-cancel {
+    color: #475569;
+    background: #fff;
+}
+
+.cj-cash-confirm-cancel:hover:not(:disabled) {
+    background: #f8fafc;
+}
+
+.cj-cash-confirm-submit {
+    border-color: #2563eb !important;
+    color: #fff;
+    background: #2563eb;
+}
+
+.cj-cash-confirm-submit:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
 /* CN3 - Nhật ký công việc */
 .cj-work-log {
     margin-top: 24px;
@@ -1361,6 +1467,18 @@
 }
 
 @media (max-width: 600px) {
+    .cj-cash-confirm-dialog {
+        padding: 21px;
+    }
+
+    .cj-cash-confirm-actions {
+        flex-direction: column-reverse;
+    }
+
+    .cj-cash-confirm-actions button {
+        width: 100%;
+    }
+
     .cj-card-details,
     .cj-work-log-form {
         padding: 13px;

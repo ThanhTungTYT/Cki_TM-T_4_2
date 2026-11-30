@@ -555,7 +555,11 @@ function ProviderBookingDetail() {
                                             </span>
                                             {booking.paymentMethod === 'CASH'
                                                 && booking.paymentStatus !== 'PAID'
-                                                && ['PENDING_COMPLETION', 'COMPLETED'].includes(status) && (
+                                                && status === 'PENDING_COMPLETION'
+                                                && booking.paymentRecords?.some(payment =>
+                                                    String(payment.provider || '').toUpperCase() === 'CASH'
+                                                    && String(payment.status || '').toUpperCase() === 'CUSTOMER_CONFIRMED'
+                                                ) && (
                                                 <button
                                                     type="button"
                                                     className="pp-btn pp-btn-success pp-btn-sm"
@@ -563,7 +567,7 @@ function ProviderBookingDetail() {
                                                     disabled={submitting}
                                                     style={{ marginLeft: 8 }}
                                                 >
-                                                    💵 Xác nhận đã thu tiền mặt
+                                                    💵 Xác nhận đã nhận tiền mặt
                                                 </button>
                                             )}
                                         </div>

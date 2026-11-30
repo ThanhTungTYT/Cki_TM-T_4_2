@@ -218,22 +218,30 @@ a {
 .google-login-wrapper {
     position: relative;
     flex: 1;
+    min-width: 0;
     height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
 }
 
 .custom-google-btn {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 42px;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    background: #ffffff;
+    gap: 8px;
     border: 1px solid #e2e8f0;
     border-radius: 9px;
+    background: #ffffff;
+    color: #1e385c;
     font-size: 13px;
     font-weight: 600;
-    color: #1e385c;
+    pointer-events: none;
 }
 
 .custom-google-btn svg {
@@ -241,19 +249,19 @@ a {
     font-size: 16px;
 }
 
-.google-login-hidden {
+.google-login-overlay {
     position: absolute;
     inset: 0;
-    opacity: 0;
-    overflow: hidden;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.01;
+    cursor: pointer;
 }
 
-.google-login-hidden > div {
-    width: 100% !important;
-    height: 100% !important;
-}
-
-.google-login-hidden iframe {
+.google-login-overlay > div,
+.google-login-overlay iframe {
     width: 100% !important;
     height: 100% !important;
 }

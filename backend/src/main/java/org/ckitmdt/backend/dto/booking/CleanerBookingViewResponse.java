@@ -45,6 +45,10 @@ public class CleanerBookingViewResponse {
 
     private String status;
 
+    private boolean cashPayment;
+
+    private boolean customerConfirmedCashPayment;
+
     private String customerNote;
 
     private Long version;
