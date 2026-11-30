@@ -10,6 +10,7 @@ import org.ckitmdt.backend.entity.BookingAssignment;
 import org.ckitmdt.backend.entity.BookingItem;
 import org.ckitmdt.backend.entity.CleanerOvertimeRequest;
 import org.ckitmdt.backend.entity.Employee;
+import org.ckitmdt.backend.entity.Payment;
 import org.ckitmdt.backend.entity.Partner;
 import org.ckitmdt.backend.entity.User;
 import org.ckitmdt.backend.repository.BookingAssignmentRepository;
@@ -17,6 +18,7 @@ import org.ckitmdt.backend.repository.BookingItemRepository;
 import org.ckitmdt.backend.repository.CleanerOvertimeRequestRepository;
 import org.ckitmdt.backend.repository.CleanerWorkLogRepository;
 import org.ckitmdt.backend.repository.EmployeeRepository;
+import org.ckitmdt.backend.repository.PaymentRepository;
 import org.ckitmdt.backend.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,7 @@ public class CleanerAssignmentQueryService {
     private final UserRepository userRepository;
     private final CleanerWorkLogRepository cleanerWorkLogRepository;
     private final CleanerOvertimeRequestRepository overtimeRequestRepository;
+    private final PaymentRepository paymentRepository;
 
     /**
      * Lấy toàn bộ phân công của Cleaner đang đăng nhập.
@@ -302,6 +305,11 @@ public class CleanerAssignmentQueryService {
             receiverPhone = booking.getCustomer().getPhone();
         }
 
+        Payment cashPayment = paymentRepository.findByBooking_Id(booking.getId()).stream()
+                .filter(payment -> "CASH".equalsIgnoreCase(payment.getPaymentProvider()))
+                .findFirst()
+                .orElse(null);
+
         return CleanerBookingViewResponse.builder()
                 .id(booking.getId())
                 .bookingCode(booking.getBookingCode())
@@ -335,6 +343,9 @@ public class CleanerAssignmentQueryService {
                 .scheduledStart(booking.getScheduledStart())
                 .scheduledEnd(booking.getScheduledEnd())
                 .status(booking.getStatus())
+                .cashPayment(cashPayment != null)
+                .customerConfirmedCashPayment(cashPayment != null
+                        && "CUSTOMER_CONFIRMED".equalsIgnoreCase(cashPayment.getStatus()))
                 .customerNote(booking.getCustomerNote())
                 .version(booking.getVersion())
                 .createdAt(booking.getCreatedAt())

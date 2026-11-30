@@ -98,6 +98,7 @@ function CleanerJobs() {
     const [filter, setFilter] = useState('ALL');
     const [expandedId, setExpandedId] = useState(null);
     const [processingId, setProcessingId] = useState(null);
+    const [cashPaymentConfirmation, setCashPaymentConfirmation] = useState(null);
     const navigate = useNavigate();
 
     const [actionFeedback, setActionFeedback] = useState({});
@@ -549,6 +550,44 @@ function CleanerJobs() {
         }
     }
 
+    function handleConfirmCashPayment(booking) {
+        if (processingId !== null) return;
+        setCashPaymentConfirmation(booking);
+    }
+
+    async function submitCashPaymentConfirmation() {
+        const booking = cashPaymentConfirmation;
+        if (!booking || processingId !== null) return;
+
+        setProcessingId(booking.id);
+        try {
+            await bookingApi.executeAction(booking.id, {
+                action: 'PROVIDER_CONFIRM_CASH_PAYMENT',
+                note: 'Nhân viên vệ sinh xác nhận đã nhận đủ tiền mặt từ khách hàng.'
+            });
+            setActionFeedback((prev) => ({
+                ...prev,
+                [booking.id]: {
+                    type: 'success',
+                    message: 'Đã xác nhận nhận tiền. Đơn hàng đã hoàn tất.'
+                }
+            }));
+            await loadBookings();
+            setCashPaymentConfirmation(null);
+        } catch (err) {
+            setActionFeedback((prev) => ({
+                ...prev,
+                [booking.id]: {
+                    type: 'error',
+                    message: err?.message || 'Không thể xác nhận thanh toán tiền mặt.'
+                }
+            }));
+            setCashPaymentConfirmation(null);
+        } finally {
+            setProcessingId(null);
+        }
+    }
+
     async function handleDeclineAssignment(booking) {
         if (processingId !== null) return;
 
@@ -830,6 +869,10 @@ function CleanerJobs() {
                         const overtimeStatus = String(
                             assignment.latestOvertimeStatus || ''
                         ).toUpperCase();
+                        const awaitingCashConfirmation = booking.cashPayment && (
+                            String(booking.status || '').toUpperCase() === 'PENDING_COMPLETION'
+                            || assignmentStatus === 'WORK_SUBMITTED'
+                        );
 
                         return (
                             <article
@@ -904,6 +947,19 @@ function CleanerJobs() {
                                 </div>
 
                                 <div className="cj-actions">
+                                    {awaitingCashConfirmation && (
+                                        <button
+                                            type="button"
+                                            disabled={busy || !booking.customerConfirmedCashPayment}
+                                            onClick={() => handleConfirmCashPayment(booking)}
+                                        >
+                                            {busy
+                                                ? 'Đang xử lý...'
+                                                : booking.customerConfirmedCashPayment
+                                                    ? 'Xác nhận đã nhận tiền mặt'
+                                                    : 'Chờ khách xác nhận thanh toán'}
+                                        </button>
+                                    )}
                                     {assignmentStatus === 'ASSIGNED' && (
                                         <>
                                             <button
@@ -1478,6 +1534,54 @@ function CleanerJobs() {
                             </article>
                         );
                     })}
+                </div>
+            )}
+
+            {cashPaymentConfirmation && (
+                <div
+                    className="cj-cash-confirm-overlay"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget && processingId === null) {
+                            setCashPaymentConfirmation(null);
+                        }
+                    }}
+                >
+                    <section
+                        className="cj-cash-confirm-dialog"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="cj-cash-confirm-title"
+                        aria-describedby="cj-cash-confirm-description"
+                    >
+                        <div className="cj-cash-confirm-icon" aria-hidden="true">₫</div>
+                        <h3 id="cj-cash-confirm-title">Xác nhận khách hàng đã thanh toán</h3>
+                        <p id="cj-cash-confirm-description">
+                            Bạn xác nhận đã nhận đủ tiền mặt từ khách hàng cho đơn{' '}
+                            <strong>{cashPaymentConfirmation.bookingCode || `#${cashPaymentConfirmation.id}`}</strong>.
+                        </p>
+                        <div className="cj-cash-confirm-warning">
+                            Nếu xác nhận sai hoặc phát sinh vấn đề về khoản thanh toán,
+                            nhân viên xác nhận sẽ chịu trách nhiệm xử lý.
+                        </div>
+                        <div className="cj-cash-confirm-actions">
+                            <button
+                                type="button"
+                                className="cj-cash-confirm-cancel"
+                                disabled={processingId !== null}
+                                onClick={() => setCashPaymentConfirmation(null)}
+                            >
+                                Hủy
+                            </button>
+                            <button
+                                type="button"
+                                className="cj-cash-confirm-submit"
+                                disabled={processingId !== null}
+                                onClick={submitCashPaymentConfirmation}
+                            >
+                                {processingId !== null ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền'}
+                            </button>
+                        </div>
+                    </section>
                 </div>
             )}
         </div>

@@ -281,17 +281,21 @@ function Login() {
                     </div>
                     <div className="social-login">
                         <div className="google-login-wrapper">
-                            <button type="button" className="custom-google-btn">
+                            <button type="button" className="custom-google-btn" aria-label="Đăng nhập bằng Google">
                                 <FontAwesomeIcon icon={faGoogle} />
                                 <span>Google</span>
                             </button>
-
-                            <div className="google-login-hidden">
+                            <div className="google-login-overlay">
                                 <GoogleLogin
                                     onSuccess={handleGoogleLogin}
                                     onError={() => {
                                         setMessage("Không thể đăng nhập bằng Google");
                                     }}
+                                    text="signin_with"
+                                    theme="outline"
+                                    shape="rectangular"
+                                    size="large"
+                                    width="210"
                                 />
                             </div>
                         </div>

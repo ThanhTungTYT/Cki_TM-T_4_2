@@ -496,6 +496,10 @@ export default function CustomerBookingsView() {
                         ...booking,
                         status: updated.status ?? booking.status,
                         version: updated.version ?? booking.version,
+                        paymentStatus: updated.paymentStatus ?? booking.paymentStatus,
+                        paymentRecords: Array.isArray(updated.paymentRecords)
+                            ? updated.paymentRecords
+                            : booking.paymentRecords,
                         history: Array.isArray(updated.statusHistory)
                             ? mapHistory(updated.statusHistory)
                             : booking.history
@@ -503,6 +507,25 @@ export default function CustomerBookingsView() {
                     : booking
             )
         );
+    };
+
+    const openReviewModalForBooking = booking => {
+        setShowReviewModal(true);
+        setRatingScore(5);
+        setRatingComment('');
+        setReviewError('');
+        setReviewableServices([]);
+        setSelectedReviewServiceId('');
+        const serviceItems = Array.from(new Map(
+            (booking.items || [])
+                .filter(item => item.serviceId != null)
+                .map(item => [String(item.serviceId), item])
+        ).values());
+        setReviewableServices(serviceItems);
+        setSelectedReviewServiceId(serviceItems[0] ? String(serviceItems[0].serviceId) : '');
+        if (serviceItems.length === 0) {
+            setReviewError('Đơn hàng không có dịch vụ hợp lệ để gửi đánh giá.');
+        }
     };
 
     const handleCustomerAcceptCompletion = async () => {
@@ -530,32 +553,35 @@ export default function CustomerBookingsView() {
             );
 
             updateBookingFromResponse(updated);
-            setShowReviewModal(true);
-            setRatingScore(5);
-            setRatingComment('');
-            setReviewError('');
-            setReviewableServices([]);
-            setSelectedReviewServiceId('');
-            const completedItems = Array.isArray(updated.items) && updated.items.length
-                ? updated.items
-                : selectedBooking.items || [];
-            const serviceItems = Array.from(new Map(
-                completedItems
-                    .filter(item => item.serviceId != null)
-                    .map(item => [String(item.serviceId), item])
-            ).values());
-            setReviewableServices(serviceItems);
-            setSelectedReviewServiceId(
-                serviceItems[0] ? String(serviceItems[0].serviceId) : ''
-            );
-            if (serviceItems.length === 0) {
-                setReviewError('Đơn hàng không có dịch vụ hợp lệ để gửi đánh giá.');
+            if (selectedBooking.paymentMethod === 'CASH') {
+                showFeedback('Đã nghiệm thu dịch vụ. Vui lòng xác nhận thanh toán tiền mặt để nhân viên đối chiếu.', 'success');
+                return;
             }
+            openReviewModalForBooking(updated.items?.length ? updated : selectedBooking);
         } catch (error) {
             showFeedback(
                 error.message || 'Không thể xác nhận hoàn thành đơn hàng.',
                 'error'
             );
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
+    const handleCustomerConfirmCashPayment = async () => {
+        if (!selectedBooking?.dbId || actionLoading) return;
+        try {
+            setActionLoading(true);
+            setActionFeedback('');
+            const updated = await bookingApi.executeAction(selectedBooking.dbId, {
+                action: 'CUSTOMER_CONFIRM_CASH_PAYMENT',
+                note: 'Khách hàng xác nhận đã thanh toán tiền mặt cho nhân viên.',
+                version: selectedBooking.version
+            });
+            updateBookingFromResponse(updated);
+            showFeedback('Đã ghi nhận xác nhận thanh toán. Đơn sẽ hoàn thành sau khi nhân viên xác nhận đã nhận tiền.', 'success');
+        } catch (error) {
+            showFeedback(error.message || 'Không thể xác nhận thanh toán tiền mặt.', 'error');
         } finally {
             setActionLoading(false);
         }
@@ -725,6 +751,10 @@ export default function CustomerBookingsView() {
             setReviewSubmitting(false);
         }
     };
+
+    const selectedCashPaymentStatus = selectedBooking?.paymentRecords
+        ?.find(payment => String(payment.provider || '').toUpperCase() === 'CASH')
+        ?.status?.toUpperCase();
 
     return (
         <div className="customer-bookings-view-root">
@@ -909,7 +939,9 @@ export default function CustomerBookingsView() {
                                         </p>
                                     </div>
 
-                                    {selectedBooking.status === 'PENDING_COMPLETION' && (
+                                    {selectedBooking.status === 'PENDING_COMPLETION'
+                                        && (selectedBooking.paymentMethod !== 'CASH'
+                                            || selectedCashPaymentStatus === 'PENDING') && (
                                         <div className="customer-action-container">
                                             <button
                                                 type="button"
@@ -918,7 +950,41 @@ export default function CustomerBookingsView() {
                                                 disabled={actionLoading}
                                             >
                                                 <FontAwesomeIcon icon={faCheck} />
-                                                {' '}{actionLoading ? 'Đang xử lý...' : 'Nghiệm thu & Xác nhận hoàn thành'}
+                                                {' '}{actionLoading ? 'Đang xử lý...' : selectedBooking.paymentMethod === 'CASH' ? 'Nghiệm thu dịch vụ' : 'Nghiệm thu & Xác nhận hoàn thành'}
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {selectedBooking.status === 'PENDING_COMPLETION'
+                                        && selectedBooking.paymentMethod === 'CASH'
+                                        && selectedCashPaymentStatus === 'CUSTOMER_ACCEPTED' && (
+                                        <div className="customer-action-container">
+                                            <button
+                                                type="button"
+                                                className="btn-action-accept"
+                                                onClick={handleCustomerConfirmCashPayment}
+                                                disabled={actionLoading}
+                                            >
+                                                <FontAwesomeIcon icon={faCheck} />
+                                                {' '}{actionLoading ? 'Đang xử lý...' : 'Xác nhận đã thanh toán tiền mặt'}
+                                            </button>
+                                            <small>Sau đó nhân viên sẽ xác nhận đã nhận tiền để hoàn tất đơn.</small>
+                                        </div>
+                                    )}
+
+                                    {selectedBooking.status === 'PENDING_COMPLETION'
+                                        && selectedBooking.paymentMethod === 'CASH'
+                                        && selectedCashPaymentStatus === 'CUSTOMER_CONFIRMED' && (
+                                        <div className="customer-action-container">
+                                            <small>Đã ghi nhận bạn xác nhận thanh toán. Đơn sẽ hoàn tất khi nhân viên xác nhận đã nhận tiền.</small>
+                                        </div>
+                                    )}
+
+                                    {selectedBooking.status === 'COMPLETED'
+                                        && selectedBooking.paymentMethod === 'CASH' && (
+                                        <div className="customer-action-container">
+                                            <button type="button" className="btn-action-accept" onClick={() => openReviewModalForBooking(selectedBooking)}>
+                                                Đánh giá dịch vụ
                                             </button>
                                         </div>
                                     )}
